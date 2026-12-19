@@ -1,0 +1,99 @@
+{
+  "maxBatchSize": 2000,
+  "maxTxSize": 250,
+  "sleepTimer": 30,
+  "clientTimer": 10000,
+  "broadcastTimer": 20000,
+  "verbose": false,
+  "cryptoOpt": 0,
+  "logOpt": 0,
+  "maliciousNode": false,
+  "maliciousMode": 0,
+  "maliciousNID": "",
+  "splitPorts": false,
+  "consensus": 22,
+  "ngPipelineDepth": 2,
+  "fairnessBeta": 0.0,
+  "replicas": [
+    {
+      "id": "0",
+      "host": "127.0.0.1",
+      "port": "12300"
+    },
+    {
+      "id": "1",
+      "host": "127.0.0.1",
+      "port": "12301"
+    },
+    {
+      "id": "2",
+      "host": "127.0.0.1",
+      "port": "12302"
+    },
+    {
+      "id": "3",
+      "host": "127.0.0.1",
+      "port": "12303"
+    },
+    {
+      "id": "4",
+      "host": "127.0.0.1",
+      "port": "12304"
+    },
+    {
+      "id": "5",
+      "host": "127.0.0.1",
+      "port": "12305"
+    },
+    {
+      "id": "6",
+      "host": "127.0.0.1",
+      "port": "12306"
+    },
+    {
+      "id": "7",
+      "host": "127.0.0.1",
+      "port": "12307"
+    },
+    {
+      "id": "8",
+      "host": "127.0.0.1",
+      "port": "12308"
+    },
+    {
+      "id": "9",
+      "host": "127.0.0.1",
+      "port": "12309"
+    },
+    {
+      "id": "10",
+      "host": "127.0.0.1",
+      "port": "12310"
+    },
+    {
+      "id": "11",
+      "host": "127.0.0.1",
+      "port": "12311"
+    },
+    {
+      "id": "12",
+      "host": "127.0.0.1",
+      "port": "12312"
+    },
+    {
+      "id": "13",
+      "host": "127.0.0.1",
+      "port": "12313"
+    },
+    {
+      "id": "14",
+      "host": "127.0.0.1",
+      "port": "12314"
+    },
+    {
+      "id": "15",
+      "host": "127.0.0.1",
+      "port": "12315"
+    }
+  ]
+}

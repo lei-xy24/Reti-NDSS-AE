@@ -1,0 +1,19 @@
+# Compiled executables
+/bin/
+/keygen
+/server
+/mvba_bench
+
+# Generated runtime keys, logs, CSVs, and plots
+/etc/*_key/
+/etc/.keygen_scale
+/var/
+/logs/
+/eval_logs/
+/eval_results/
+
+# OS and editor artifacts
+.DS_Store
+*.swp
+__pycache__/
+.venv/
