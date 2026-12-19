@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software artifact, please cite our NDSS 2027 paper and Zenodo archive."
+title: 'Artifact for "Asynchronous Pessimistic Information Dispersal and Its Applications in Asynchronous BFT" (NDSS 2027)'
+type: software
+version: "1.0.0"
+date-released: "2026-12-20"
+license: MIT
+doi: "10.5281/zenodo.25429430"
+repository-code: "https://github.com/lei-xy24/Reti-NDSS-AE"
+authors:
+  - given-names: "Xinyu"
+    family-names: "Lei"
+    email: "lei-xy24@mails.tsinghua.edu.cn"
+    affiliation: "Tsinghua University"
+  - given-names: "Xiao"
+    family-names: "Sui"
+    email: "suixiao@mail.tsinghua.edu.cn"
+    affiliation: "Tsinghua University"
+  - given-names: "Xin"
+    family-names: "Wang"
+    email: "wangxin87@sdu.edu.cn"
+    affiliation: "Shandong University"
+  - given-names: "Sisi"
+    family-names: "Duan"
+    email: "duansisi@tsinghua.edu.cn"
+    affiliation: "Tsinghua University"

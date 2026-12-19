@@ -1,0 +1,23 @@
+{
+  "title": "Artifact for \"Asynchronous Pessimistic Information Dispersal and Its Applications in Asynchronous BFT\" (NDSS 2027)",
+  "upload_type": "software",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Lei, Xinyu",
+      "affiliation": "Tsinghua University"
+    },
+    {
+      "name": "Sui, Xiao",
+      "affiliation": "Tsinghua University"
+    },
+    {
+      "name": "Wang, Xin",
+      "affiliation": "Shandong University"
+    },
+    {
+      "name": "Duan, Sisi",
+      "affiliation": "Tsinghua University"
+    }
+  ]
+}
