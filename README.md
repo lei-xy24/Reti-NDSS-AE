@@ -15,6 +15,8 @@ This repository contains the source code, offline vendored dependencies, automat
   - `sDumbo`: Serial ACS BFT using Provable Broadcast, `sMVBA`, and threshold encryption/decryption (NDSS '22).
   - `Dumbo`: Serial ACS BFT using `PRBC` and `CKPS01 MVBA` with Boldyreva threshold BLS signatures (CCS '20).
 
+> **Note on Revision Baselines:** Because NDSS Fall Artifact Evaluation runs in parallel with our paper revision, the protocol set evaluated here reflects our revised manuscript rather than only Figure 9 of the initial reviewed submission: alongside `FIN-MVBA`, `FIN`, and `sDumbo` from the reviewed draft, we include `JUMBO` and `Dumbo-NG` (as suggested by the reviewers) together with `Dumbo`, `sMVBA`, and `Dumbo-MVBA` to provide a comprehensive comparison across asynchronous MVBA and BFT protocols.
+
 ---
 
 ## 1. Hardware & Software Requirements
