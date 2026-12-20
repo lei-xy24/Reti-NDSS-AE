@@ -22,14 +22,18 @@ from pathlib import Path
 
 BENCH_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BENCH_DIR.parent
-REPO_DIR = ROOT_DIR / "bftlib"
+REPO_DIR = ROOT_DIR if (ROOT_DIR / "go.mod").exists() else (ROOT_DIR / "bftlib")
 RESULTS_DIR = ROOT_DIR / "results"
 RAW_LOGS_DIR = RESULTS_DIR / "raw_logs"
 PROGRESS_FILE = RESULTS_DIR / "progress.jsonl"
 STATE_FILE = BENCH_DIR / "cluster_state.json"
 STAGING_DIR = BENCH_DIR / "staging"
 
-LINUX_SERVER_BIN = REPO_DIR / "bin_linux" / "server"
+LINUX_SERVER_BIN = (
+    (REPO_DIR / "bin_linux" / "server")
+    if (REPO_DIR / "bin_linux" / "server").exists()
+    else (REPO_DIR / "bin" / "server")
+)
 LOCAL_KEYGEN_BIN = REPO_DIR / "bin" / "keygen"
 
 PROTOCOLS = [

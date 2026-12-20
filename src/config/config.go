@@ -129,7 +129,11 @@ func (c *Config) InitializeDerived() error {
 		c.Members = append(c.Members, nid)
 		c.Nodes[rep.ID] = addr
 		c.NodesReverse[addr] = rep.ID
-		c.PortMap[rep.ID] = ":" + rep.Port
+		if rep.Host == "127.0.0.1" {
+			c.PortMap[rep.ID] = net.JoinHostPort("127.0.0.1", rep.Port)
+		} else {
+			c.PortMap[rep.ID] = ":" + rep.Port
+		}
 	}
 
 	trimmed := strings.TrimSpace(c.MaliciousNID)

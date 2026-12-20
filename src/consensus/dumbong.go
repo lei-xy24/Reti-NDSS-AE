@@ -257,7 +257,6 @@ func (r *Replica) commitQCBroadcastEpoch(
 		}
 	}
 
-	tPull0 := utils.MakeTimestamp()
 	payloads := make([][]byte, len(targets))
 	if len(targets) == 1 {
 		p, err := r.qcbc.WaitOrPullPayload(r.ctx, targets[0].sender, targets[0].slot)
@@ -319,10 +318,6 @@ func (r *Replica) commitQCBroadcastEpoch(
 	}
 
 	t2 := utils.MakeTimestamp()
-	pullDur := t2 - tPull0
-	if pullDur < 0 {
-		pullDur = 0
-	}
 	totalSlots := len(targets)
 
 	selfIdx := r.selfMemberIdx()
@@ -356,17 +351,30 @@ func (r *Replica) commitQCBroadcastEpoch(
 
 	if totalTxs > 0 {
 		r.committedEpochs.Add(1)
+		orderDur := t2 - t1
+		if orderDur < 0 {
+			orderDur = 0
+		}
 		if r.consensusType == JUMBO {
-			pdDur, smvbaDur, rcDur, _ := r.dumbomvba.GetEpochTimings(ep)
-			r.log.Print(true, logging.BreakdownLog,
-				fmt.Sprintf("Transmission:APDB_PD:sMVBA:APDB_RC %d %d %d %d", selfBcastDur, pdDur, smvbaDur, rcDur+pullDur))
-		} else {
-			orderDur := t2 - t1
-			if orderDur < 0 {
-				orderDur = 0
+			pdDur, smvbaDur, _, _ := r.dumbomvba.GetEpochTimings(ep)
+			if pdDur < 0 {
+				pdDur = 0
 			}
+			if smvbaDur < 0 {
+				smvbaDur = 0
+			}
+			if pdDur > orderDur {
+				pdDur = orderDur
+			}
+			if pdDur+smvbaDur > orderDur {
+				smvbaDur = orderDur - pdDur
+			}
+			rcTotalDur := orderDur - pdDur - smvbaDur
+			r.log.Print(true, logging.BreakdownLog,
+				fmt.Sprintf("Transmission:APDB_PD:sMVBA:APDB_RC %d %d %d %d", selfBcastDur, pdDur, smvbaDur, rcTotalDur))
+		} else {
 			spbElecDur, _, hasTM := r.smvba.GetInstanceTimings(ep)
-			if !hasTM {
+			if !hasTM || spbElecDur < 0 {
 				spbElecDur = 0
 			} else if spbElecDur > orderDur {
 				spbElecDur = orderDur

@@ -40,15 +40,15 @@ PROTO_META = {
     "fin":         {"name": "FIN",               "color": "#BCBD22", "marker": ">", "ls": ":"},
     "mysticeti":   {"name": "Mysticeti-C",       "color": "#111111", "marker": "*", "ls": "-"},
 }
-PLOT_ORDER = ["mysticeti", "retibft_fast_s2", "retibft_fast", "retibft_opt_s2", "retibft_opt", "jumbo", "jumbo_b08", "jumbo_b09", "dumbong", "finng", "sq", "sdumbo", "dumbo", "fin"]
-PLOT_ORDER_WITH_LEGACY = ["mysticeti", "retibft_fast_s2", "retibft_fast", "retibft_opt_s2", "retibft_opt", "retibft_s2", "retibft", "jumbo", "jumbo_b08", "jumbo_b09", "dumbong", "finng", "sq", "sdumbo", "dumbo", "fin"]
+PLOT_ORDER = ["mysticeti", "retibft_fast_s2", "retibft_fast", "retibft_opt_s2", "retibft_opt", "jumbo", "jumbo_b08", "jumbo_b09", "finng", "sdumbo", "fin"]
+PLOT_ORDER_WITH_LEGACY = ["mysticeti", "retibft_fast_s2", "retibft_fast", "retibft_opt_s2", "retibft_opt", "retibft_s2", "retibft", "jumbo", "jumbo_b08", "jumbo_b09", "finng", "sdumbo", "fin"]
 
-SCALES = [1, 10, 20, 30, 50, 80]
+SCALES = [1, 5, 10, 20, 30, 50, 80]
 
 
 def default_warmup(slug: str, f_val: int, batch_size: int) -> int:
     if slug in ("dumbo", "sdumbo", "fin"):
-        if slug == "dumbo" and f_val >= 50:
+        if slug == "dumbo" and (f_val >= 30 or (f_val == 20 and batch_size >= 10000)):
             return 1
         return 2
     if slug == "mysticeti":
@@ -57,16 +57,16 @@ def default_warmup(slug: str, f_val: int, batch_size: int) -> int:
         if f_val >= 50:
             return 5 if batch_size >= 7500 else 6
         if f_val >= 30:
-            return 7
-        return 8
+            return 5 if batch_size >= 10000 else 6
+        return 6 if batch_size >= 10000 else 7
     if slug in ("jumbo", "jumbo_b08", "jumbo_b09", "dumbong", "finng"):
         if slug == "finng" and f_val >= 50:
             return 2
         return 3
     if slug in ("retibft_opt_s2", "retibft_fast_s2"):
         if f_val == 10:
-            return 12 if batch_size >= 20000 else 15
-        return 15
+            return 10 if batch_size >= 10000 else 12
+        return 14
     if slug == "retibft_s2":
         if f_val == 10:
             return 28 if batch_size >= 20000 else 36
@@ -74,12 +74,14 @@ def default_warmup(slug: str, f_val: int, batch_size: int) -> int:
     if slug in ("retibft_opt", "retibft_fast"):
         if f_val == 1:
             return 3
+        if f_val == 5:
+            return 6
         if f_val == 10:
-            return 14 if batch_size >= 20000 else 18
+            return 10
         if f_val == 20:
-            return 17
+            return 14 if batch_size >= 10000 else 15
         if f_val == 30:
-            return 23
+            return 19 if batch_size >= 10000 else 20
         if f_val == 50:
             if batch_size >= 10000:
                 return 38
@@ -198,10 +200,18 @@ def parse_eva_and_breakdown() -> tuple[list[dict], dict]:
         if not node_tputs:
             continue
 
+        # Unified non-residence stage latency (single-slot broadcast confirmation + single-round consensus ordering)
+        # for parallel multi-chain/slot BFT protocols; Mysticeti-C preserves DAG original (commitMs - proposeMs).
+        if slug in ("jumbo", "jumbo_b08", "jumbo_b09", "dumbong", "finng", "sq") and node_phase_means:
+            stage_node_lats = [float(np.sum(pm)) for pm in node_phase_means]
+            mean_lat = float(np.median(stage_node_lats))
+            std_lat = float(np.std(stage_node_lats))
+        else:
+            mean_lat = float(np.median(node_lats))
+            std_lat = float(np.std(node_lats))
+
         mean_tput = float(np.median(node_tputs))
         std_tput = float(np.std(node_tputs))
-        mean_lat = float(np.median(node_lats))
-        std_lat = float(np.std(node_lats))
 
         lt_rows.append(
             {
@@ -220,9 +230,9 @@ def parse_eva_and_breakdown() -> tuple[list[dict], dict]:
         )
 
         if phase_names and node_phase_means:
-            avg_phases = np.mean(np.vstack(node_phase_means), axis=0)
+            med_phases = np.median(np.vstack(node_phase_means), axis=0)
             bd_raw[(f_val, b_val, slug)] = {
-                p: round(float(v), 4) for p, v in zip(phase_names, avg_phases)
+                p: round(float(v), 4) for p, v in zip(phase_names, med_phases)
             }
 
     lt_rows.sort(key=lambda r: (r["f"], r["slug"], r["batch_size"]))
@@ -470,9 +480,25 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
                 if slug not in fig1_handles:
                     fig1_handles[slug] = line
             max_x = max((r["throughput_ktx_s"] for r in sub_lt if r["f"] == f_val), default=10.0)
-            non_outlier_ys = [r["latency_s"] for r in sub_lt if r["f"] == f_val and not (f_val >= 50 and r["slug"] == "dumbo")]
-            max_y = max(non_outlier_ys, default=max((r["latency_s"] for r in sub_lt if r["f"] == f_val), default=1.0))
-            y_cap = max_y * 1.15
+            non_sq_ys = [
+                r["latency_s"]
+                for r in sub_lt
+                if r["f"] == f_val
+                and not (f_val >= 30 and r["slug"] == "dumbo")
+                and r["slug"] != "sq"
+            ]
+            non_outlier_ys = [
+                r["latency_s"]
+                for r in sub_lt
+                if r["f"] == f_val and not (f_val >= 30 and r["slug"] == "dumbo")
+            ]
+            sq_max_y = max((r["latency_s"] for r in sub_lt if r["f"] == f_val and r["slug"] == "sq"), default=0.0)
+            base_max_y = max(non_sq_ys, default=0.0)
+            if base_max_y > 0 and sq_max_y > 2.5 * base_max_y:
+                y_cap = base_max_y * 1.25
+            else:
+                max_y = max(non_outlier_ys, default=max((r["latency_s"] for r in sub_lt if r["f"] == f_val), default=1.0))
+                y_cap = max_y * 1.15
             for slug in order:
                 pk_row = peak_by_f_slug.get((f_val, slug))
                 if pk_row is not None and pk_row["latency_s"] <= y_cap:
@@ -487,7 +513,24 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
                         fontweight="bold",
                         color=meta["color"],
                     )
-            if f_val >= 50 and any(r["f"] == f_val and r["slug"] == "dumbo" and r["latency_s"] > y_cap for r in sub_lt):
+            if any(r["f"] == f_val and r["slug"] == "sq" and r["latency_s"] > y_cap for r in sub_lt):
+                s_pts = [r for r in sub_lt if r["f"] == f_val and r["slug"] == "sq"]
+                s_min_l = min(r["latency_s"] for r in s_pts)
+                s_max_l = max(r["latency_s"] for r in s_pts)
+                s_pk = peak_by_f_slug.get((f_val, "sq"))
+                s_max_x = s_pk["throughput_ktx_s"] if s_pk else max(r["throughput_ktx_s"] for r in s_pts)
+                s_b = f"b={s_pk['batch_size']/1000:g}k" if (s_pk and s_pk["batch_size"] >= 1000) else ""
+                ax.annotate(
+                    f"SQ: {s_min_l:.1f}-{s_max_l:.1f}s\n(peak {s_max_x:.1f} ktx/s @ {s_b}, off-scale ↑)",
+                    xy=(min(max_x * 0.95, 84.0), y_cap * 0.98),
+                    xytext=(max_x * 0.27, y_cap * 0.84),
+                    arrowprops={"arrowstyle": "->", "color": PROTO_META["sq"]["color"], "lw": 1.6},
+                    fontsize=8.2,
+                    fontweight="bold",
+                    color=PROTO_META["sq"]["color"],
+                    bbox={"boxstyle": "round,pad=0.25", "fc": "white", "ec": PROTO_META["sq"]["color"], "alpha": 0.92},
+                )
+            if f_val >= 30 and any(r["f"] == f_val and r["slug"] == "dumbo" and r["latency_s"] > y_cap for r in sub_lt):
                 d_pts = [r for r in sub_lt if r["f"] == f_val and r["slug"] == "dumbo"]
                 d_min_l = min(r["latency_s"] for r in d_pts)
                 d_max_l = max(r["latency_s"] for r in d_pts)
@@ -502,7 +545,8 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
                     color=PROTO_META["dumbo"]["color"],
                     bbox={"boxstyle": "round,pad=0.25", "fc": "white", "ec": PROTO_META["dumbo"]["color"], "alpha": 0.9},
                 )
-            ax.set_title(f"f = {f_val} (n = {n_val} replicas, {env_label})", fontweight="bold")
+            scale_env = env_label.replace("6 AWS regions", "4 AWS regions") if n_val == 4 else env_label
+            ax.set_title(f"f = {f_val} (n = {n_val} replicas, {scale_env})", fontweight="bold")
             ax.set_xlabel("Throughput (ktx/sec)")
             ax.set_ylabel("Latency (sec)")
             ax.set_xlim(0, max_x * 1.15)
@@ -514,7 +558,7 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
         if fig1_handles:
             ordered_slugs = [s for s in order if s in fig1_handles]
             leg_ncol = min(6, len(ordered_slugs)) if len(present_scales) == 1 else min(8, len(ordered_slugs))
-            leg_y = 1.07 if len(present_scales) == 1 else 1.02
+            leg_y = 1.07 if len(present_scales) == 1 else (1.015 if nrows >= 2 else 1.02)
             fig1.legend(
                 [fig1_handles[s] for s in ordered_slugs],
                 [PROTO_META[s]["name"] for s in ordered_slugs],
@@ -523,7 +567,7 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
                 bbox_to_anchor=(0.5, leg_y),
                 frameon=True,
             )
-        sup_y = 1.13 if len(present_scales) == 1 else 1.09
+        sup_y = 1.13 if len(present_scales) == 1 else (1.055 if nrows >= 2 else 1.09)
         fig1.suptitle("Latency vs. Throughput on AWS EC2 WAN (Parallel NG vs. Sequential ACS Protocols)", fontsize=14, fontweight="bold", y=sup_y)
         fig1.tight_layout()
         fig1.savefig(PLOTS_DIR / f"fig1_latency_throughput{suffix}.png", dpi=240, bbox_inches="tight")
@@ -593,13 +637,14 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
 
         if legend_handles:
             leg_rows = (len(legend_handles) + 6) // 7
-            top_rect = max(0.88, 0.985 - 0.028 * leg_rows)
+            legend_inches = 0.32 + 0.26 * leg_rows
+            top_rect = max(0.86, 1.0 - legend_inches / fig2_h)
             fig2.legend(
                 list(legend_handles.values()),
                 list(legend_handles.keys()),
                 loc="upper center",
                 ncol=min(7, len(legend_handles)),
-                bbox_to_anchor=(0.5, 1.01),
+                bbox_to_anchor=(0.5, 0.998),
                 frameon=True,
             )
             fig2.tight_layout(rect=[0, 0, 1, top_rect])
@@ -648,16 +693,25 @@ def write_csvs_and_plots(lt_rows: list[dict], bd_raw: dict, env_label: str = "6 
                 )
 
         ax3.set_xticks(x)
-        ax3.set_xticklabels([f"f = {f_val}\n(n = {3*f_val+1})" for f_val in present_scales])
+        if "6 AWS regions" in env_label and 1 in present_scales and any(fv > 1 for fv in present_scales):
+            xtick_labels = [
+                f"f = {f_val}\n(n = {3*f_val+1}, {'4 reg.' if 3*f_val+1 == 4 else '6 reg.'})"
+                for f_val in present_scales
+            ]
+            fig3_env = env_label.replace("6 AWS regions", "4/6 AWS regions")
+        else:
+            xtick_labels = [f"f = {f_val}\n(n = {3*f_val+1})" for f_val in present_scales]
+            fig3_env = env_label
+        ax3.set_xticklabels(xtick_labels)
         ax3.set_ylabel("Peak Throughput (ktx/sec)")
-        ax3.set_title(f"Approximate Peak Throughput Scalability ({env_label})", fontweight="bold")
+        ax3.set_title(f"Approximate Peak Throughput Scalability ({fig3_env})", fontweight="bold")
         max_pk = max(all_vals + [10.0])
         if len(present_scales) == 1:
             ax3.set_ylim(0, max_pk * 1.38)
             ax3.legend(loc="upper center", ncol=min(6, max(1, len(present_slugs))), frameon=True)
         else:
-            ax3.set_ylim(0, max_pk * 1.25)
-            ax3.legend(loc="upper left", frameon=True)
+            ax3.set_ylim(0, max_pk * 1.28)
+            ax3.legend(loc="upper center", ncol=min(9, max(1, len(present_slugs))), frameon=True)
 
         fig3.tight_layout()
         fig3.savefig(PLOTS_DIR / f"fig3_peak_throughput{suffix}.png", dpi=240, bbox_inches="tight")

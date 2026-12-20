@@ -321,16 +321,19 @@ func (r *Replica) runFINNGOrderer() {
 
 		if totalTxs > 0 {
 			r.committedEpochs.Add(1)
-			avwDur, iterStartMs, hasTM := r.finmvbaq.GetEpochTimings(ep)
-			rabaDur := t2 - t1
-			if hasTM && iterStartMs > 0 {
-				rabaDur = t2 - iterStartMs
-			} else {
-				avwDur = 0
+			orderDur := t2 - t1
+			if orderDur < 0 {
+				orderDur = 0
 			}
-			if rabaDur < 0 {
-				rabaDur = 0
+			_, iterStartMs, hasTM := r.finmvbaq.GetEpochTimings(ep)
+			var avwDur int64
+			if hasTM && iterStartMs > t1 {
+				avwDur = iterStartMs - t1
+				if avwDur > orderDur {
+					avwDur = orderDur
+				}
 			}
+			rabaDur := orderDur - avwDur
 			r.log.Print(true, logging.BreakdownLog,
 				fmt.Sprintf("Transmission:avwBRBC:RABA %d %d %d", selfBcastDur, avwDur, rabaDur))
 

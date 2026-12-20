@@ -65,7 +65,7 @@ func buildDeterministicTxPool(nodeID int64, txSize int, poolBatches int, batchSi
 	var seq uint64
 	for p := 0; p < poolBatches; p++ {
 		batch := make([][]byte, batchSize)
-		// Share a deterministic random tail across 64-tx chunks while keeping unique 16B header + incompressible entropy.
+		// Share a deterministic pseudo-random tail across 64-tx chunks while keeping a unique 16B header.
 		var baseBlock []byte
 		for i := 0; i < batchSize; i++ {
 			if i%64 == 0 {
@@ -105,7 +105,7 @@ func runBenchmarkFeeder(
 		txSize = 250
 	}
 
-	// Pre-build distinct incompressible batches before T0 so feeding adds ~0 CPU overhead during measurement.
+	// Pre-build deterministic 250B transaction batches before T0 so feeding adds ~0 CPU overhead during measurement.
 	poolBatches := 8
 	initialSeed := 3
 	lowWater := 2 * batchSize
@@ -177,7 +177,7 @@ func runBenchmarkFeeder(
 					nodeID, maxRunSec, committed, targetEpochs)
 				srv.Stop()
 				replica.Stop()
-				return
+				os.Exit(2)
 			}
 		}
 	}

@@ -350,7 +350,7 @@ func NewReplica(
 		r.highCoin = coin.NewHighThresholdEngine(id64, n, q, crypto.HighPRF(), transport, logger, cfg.Verbose)
 		r.optCTRA = ra.NewOptCTEngine(id64, n, message.RBC, message.MVBA, crypto, transport, logger)
 		r.lazyOptAPID = apid.NewLazyOptimizedEngine(id64, n, message.ECRBC, message.MVBA, crypto, transport, r.optCTRA, r.aba, logger)
-		if !isRemoteWANConfig(cfg) {
+		if !communication.IsInMemoryTransport(transport) && !isRemoteWANConfig(cfg) {
 			r.lazyOptAPID.SetRetentionBudget(3, 8, 128*1024*1024)
 		}
 		r.lazyOptAPID.SetDispersedHandler(r.onRetiBFTDispersed)
@@ -649,28 +649,30 @@ func (r *Replica) slidingSlotWindow() int {
 	return w
 }
 
-// consumeNGSlotTimings computes zero-clock-skew end-to-end latency and steady-state commit cycle duration
-// for parallel multi-chain protocols (FIN-NG, Dumbo-NG, JUMBO).
+// consumeNGSlotTimings computes unified non-residence protocol stage latency (single-slot broadcast confirmation +
+// single-round consensus ordering/unpacking, aligned with Reti-BFT transDur + orderDur) and steady-state commit cycle
+// duration for parallel multi-chain protocols (FIN-NG, Dumbo-NG, JUMBO).
 func (r *Replica) consumeNGSlotTimings(prevSelfSlot int, newSelfSlot int, orderStartMs int64, commitMs int64) (int64, int64, int64) {
 	r.ngMu.Lock()
 	defer r.ngMu.Unlock()
 
 	selfBcastMs := r.ngLastSelfBroadcastMs
-	var selfLatSum int64
-	var selfLatCnt int64
 	earliestStartMs := orderStartMs
+	var latestSelfStartMs int64
 
 	for s := prevSelfSlot + 1; s <= newSelfSlot; s++ {
 		if st, ok := r.ngSelfSlotStartMs[s]; ok {
-			if commitMs >= st {
-				selfLatSum += (commitMs - st)
-				selfLatCnt++
-			}
 			if earliestStartMs == 0 || st < earliestStartMs {
 				earliestStartMs = st
 			}
+			if st > latestSelfStartMs {
+				latestSelfStartMs = st
+			}
 			delete(r.ngSelfSlotStartMs, s)
 		}
+	}
+	if selfBcastMs == 0 && latestSelfStartMs > 0 && orderStartMs > latestSelfStartMs {
+		selfBcastMs = orderStartMs - latestSelfStartMs
 	}
 	pruneBefore := newSelfSlot - KeepHistorySlots
 	if pruneBefore > 0 {
@@ -681,16 +683,11 @@ func (r *Replica) consumeNGSlotTimings(prevSelfSlot int, newSelfSlot int, orderS
 		}
 	}
 
-	var e2eLatMs int64
-	if selfLatCnt > 0 {
-		e2eLatMs = selfLatSum / selfLatCnt
-	} else {
-		orderDur := commitMs - orderStartMs
-		if orderDur < 0 {
-			orderDur = 0
-		}
-		e2eLatMs = orderDur + selfBcastMs
+	orderDur := commitMs - orderStartMs
+	if orderDur < 0 {
+		orderDur = 0
 	}
+	e2eLatMs := selfBcastMs + orderDur
 
 	cycleStart := earliestStartMs
 	if r.ngPrevCommitMs > cycleStart {

@@ -569,8 +569,6 @@ func (r *Replica) runSQOrderer() {
 		}
 		proposeStart := r.sqProposeStartMs[ep]
 
-		var latSum int64
-		var latCnt int64
 		earliestStartMs := tPCBW
 		if proposeStart > 0 && proposeStart < earliestStartMs {
 			earliestStartMs = proposeStart
@@ -585,14 +583,8 @@ func (r *Replica) runSQOrderer() {
 			if !exists {
 				st, exists = r.sqProposeStartMs[s]
 			}
-			if exists {
-				if tMBA >= st {
-					latSum += (tMBA - st)
-					latCnt++
-				}
-				if st < earliestStartMs {
-					earliestStartMs = st
-				}
+			if exists && st < earliestStartMs {
+				earliestStartMs = st
 			}
 		}
 
@@ -659,13 +651,11 @@ func (r *Replica) runSQOrderer() {
 			mbaDur = 0
 		}
 
-		e2eLatency := tMBA - tPCBW
-		if proposeStart > 0 && tMBA >= proposeStart {
-			e2eLatency = tMBA - proposeStart
+		orderDur := tMBA - tPCBW
+		if orderDur < 0 {
+			orderDur = 0
 		}
-		if latCnt > 0 {
-			e2eLatency = latSum / latCnt
-		}
+		e2eLatency := proposeDur + orderDur
 
 		outcome := &EpochOutcome{
 			Epoch:         ep,

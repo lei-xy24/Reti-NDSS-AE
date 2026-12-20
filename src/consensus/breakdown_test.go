@@ -215,10 +215,35 @@ func TestAllProtocolsBreakdownEvaAndCleanNormalLogs(t *testing.T) {
 			if len(evaLines) == 0 {
 				t.Fatalf("%s Eva.log is empty", tc.name)
 			}
-			for _, line := range evaLines {
+			if len(evaLines) != len(bdLines) {
+				t.Fatalf("%s Eva.log line count (%d) != Breakdown.log line count (%d)", tc.name, len(evaLines), len(bdLines))
+			}
+			for rowIdx, line := range evaLines {
 				fields := strings.Fields(line)
 				if len(fields) != 2+7 {
 					t.Fatalf("%s unexpected Eva.log line %q", tc.name, line)
+				}
+				// Verify unified non-residence stage latency: Eva.log e2eLatency aligns with Breakdown.log stage sum.
+				if tc.ctype == FINNG || tc.ctype == DumboNG || tc.ctype == JUMBO ||
+					tc.ctype == RetiBFT || tc.ctype == RetiBFTOpt || tc.ctype == RetiBFTFast || tc.ctype == SQ {
+					evaLat, convErr := strconv.ParseInt(fields[6], 10, 64)
+					if convErr != nil {
+						t.Fatalf("%s invalid Eva.log latency in %q", tc.name, line)
+					}
+					bdFields := strings.Fields(bdLines[rowIdx])
+					var bdSum int64
+					for k := 0; k < tc.expectedNumbers; k++ {
+						v, _ := strconv.ParseInt(bdFields[3+k], 10, 64)
+						bdSum += v
+					}
+					diff := evaLat - bdSum
+					if diff < 0 {
+						diff = -diff
+					}
+					if diff > 2 {
+						t.Fatalf("%s row %d Eva.log latency (%d ms) diverges from non-residence Breakdown sum (%d ms)",
+							tc.name, rowIdx, evaLat, bdSum)
+					}
 				}
 			}
 
