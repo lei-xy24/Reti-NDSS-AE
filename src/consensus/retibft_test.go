@@ -19,7 +19,7 @@ func TestRetiBFTFastThreeMechanismsSafetyAndLiveness(t *testing.T) {
 		const batchesPerReplica = 6
 		const batchSize = 3
 
-		cfg := buildTestConfig(n, RetiBFTFast, batchSize, 0)
+		cfg := buildTestConfig(n, RetiBFT, batchSize, 0)
 		cfg.NGPipelineDepth = 1
 		net, replicas := startInMemoryCluster(t, ctx, cfg)
 
@@ -82,7 +82,7 @@ func TestRetiBFTFastThreeMechanismsSafetyAndLiveness(t *testing.T) {
 		const batchesPerReplica = 6
 		const batchSize = 3
 
-		cfg := buildTestConfig(n, RetiBFTFast, batchSize, 0)
+		cfg := buildTestConfig(n, RetiBFT, batchSize, 0)
 		cfg.NGPipelineDepth = 1
 		net, replicas := startInMemoryCluster(t, ctx, cfg)
 
@@ -143,7 +143,7 @@ func TestRetiBFTFastThreeMechanismsSafetyAndLiveness(t *testing.T) {
 		const preCrashBatches = 2
 		const batchSize = 3
 
-		cfg := buildTestConfig(n, RetiBFTFast, batchSize, 0)
+		cfg := buildTestConfig(n, RetiBFT, batchSize, 0)
 		cfg.NGPipelineDepth = 1
 		net, replicas := startInMemoryCluster(t, ctx, cfg)
 
@@ -243,7 +243,7 @@ func TestRetiBFTFastThreeMechanismsSafetyAndLiveness(t *testing.T) {
 		const batchesPerHonest = 10
 		const batchSize = 2
 
-		cfg := buildTestConfig(n, RetiBFTFast, batchSize, 0)
+		cfg := buildTestConfig(n, RetiBFT, batchSize, 0)
 		cfg.MaliciousNode = true
 		cfg.MaliciousMode = 3
 		cfg.MaliciousNID = "1"

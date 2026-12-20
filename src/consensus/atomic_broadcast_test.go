@@ -206,7 +206,6 @@ func TestParallelNGSingleNodeStoppedStreamAndJUMBOPull(t *testing.T) {
 		name  string
 		ctype ConsensusType
 	}{
-		{name: "FINNG_18", ctype: FINNG},
 		{name: "DumboNG_21", ctype: DumboNG},
 		{name: "JUMBO_22", ctype: JUMBO},
 	}
@@ -395,9 +394,7 @@ func TestRetiAllVariantsContiguityGapHealingWithCrash(t *testing.T) {
 		name  string
 		ctype ConsensusType
 	}{
-		{name: "RetiBFT_24", ctype: RetiBFT},
-		{name: "RetiBFTOpt_26", ctype: RetiBFTOpt},
-		{name: "RetiBFTFast_28", ctype: RetiBFTFast},
+		{name: "RetiBFT", ctype: RetiBFT},
 	}
 
 	for _, tc := range variants {
@@ -475,252 +472,14 @@ func TestRetiAllVariantsContiguityGapHealingWithCrash(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("RetiBFT_24_SegmentedLongRangeRecovery", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-
-		cfg := buildTestConfig(4, RetiBFT, 1, 0)
-		cfg.NGPipelineDepth = 3
-		_, replicas := startInMemoryCluster(t, ctx, cfg)
-		for _, rep := range replicas {
-			rep.ngMu.Lock()
-			rep.reti24MaxBundle = 2
-			rep.ngMu.Unlock()
-		}
-
-		wantTxs := make(map[string]bool)
-		for s := 1; s <= 6; s++ {
-			for i := 0; i < 4; i++ {
-				tx := fmt.Sprintf("reti24-seg-n%d-s%d", i, s)
-				wantTxs[tx] = true
-				replicas[i].HandleClientRequest(false, []byte(tx))
-			}
-		}
-
-		live := []int{0, 1, 2, 3}
-		seenTxs := make(map[string]int)
-		for ep := 1; ep <= 60 && len(seenTxs) < len(wantTxs); ep++ {
-			out := verifyAgreement(t, ctx, replicas, live, ep, 0)
-			if out.OutputSize > 2 {
-				t.Fatalf("Reti-BFT (24) segmented recovery exceeded segment cap 2 at epoch %d: got %d slots", ep, out.OutputSize)
-			}
-			for _, req := range out.Requests {
-				tx := string(req)
-				if wantTxs[tx] {
-					seenTxs[tx]++
-				}
-			}
-		}
-		for tx := range wantTxs {
-			if seenTxs[tx] != 1 {
-				t.Fatalf("Reti-BFT (24) segmented recovery missed or duplicated %q: count=%d", tx, seenTxs[tx])
-			}
-		}
-	})
 }
 
-// TestSQBenchmarkModeAndFaultySenderBoundedPipelineDrain verifies:
-//  1. SQ (25) increments CommittedEpochs() in benchmarkMode.
-//  2. When a sole sender P0 broadcasts epoch 1 and immediately crashes offline, surviving idle replicas
-//     complete the 3-step PCBW confirmation flush (epochs 1..3) and quiesce cleanly without infinite empty-epoch spinning,
-//     while an alive single-node sender drains its own transaction to completion.
-func TestSQBenchmarkModeCommittedEpochsCounter(t *testing.T) {
-	t.Run("BenchmarkCommittedEpochs", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-
-		cfg := buildTestConfig(4, SQ, 2, 0)
-		_, replicas := startInMemoryCluster(t, ctx, cfg)
-		for _, rep := range replicas {
-			rep.SetBenchmarkMode(true)
-		}
-
-		for s := 1; s <= 3; s++ {
-			for i := 0; i < 4; i++ {
-				replicas[i].FeedBenchmarkBatch([][]byte{
-					[]byte(fmt.Sprintf("sq-bench-n%d-s%d-a", i, s)),
-					[]byte(fmt.Sprintf("sq-bench-n%d-s%d-b", i, s)),
-				})
-			}
-		}
-
-		deadline := time.Now().Add(10 * time.Second)
-		for time.Now().Before(deadline) {
-			allCommitted := true
-			for i := 0; i < 4; i++ {
-				if replicas[i].CommittedEpochs() < 1 {
-					allCommitted = false
-					break
-				}
-			}
-			if allCommitted {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Fatalf("SQ replicas failed to increment CommittedEpochs() in benchmarkMode")
-	})
-
-	t.Run("CrashedSoleSenderDeliversConfirmedTailAndQuiesces", func(t *testing.T) {
-		for trial := 1; trial <= 6; trial++ {
-			func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-				defer cancel()
-
-				cfg := buildTestConfig(4, SQ, 3, 0)
-				net, replicas := startInMemoryCluster(t, ctx, cfg)
-
-				// Crash P0 as soon as P0's epoch-1 PCBW_PROPOSE is delivered to all 3 peers.
-				var sawP0Ep1 atomic.Int32
-				net.SetDropFilter(func(src int64, dst int64, proto message.ProtocolType, inner []byte) bool {
-					if src == 0 && proto == message.ECRBC {
-						if m, err := message.DeserializeSQMessage(inner); err == nil && m.Mtype == message.PCBW_PROPOSE {
-							if m.Epoch > 1 {
-								return true
-							}
-							if dst != 0 && sawP0Ep1.Add(1) >= 3 {
-								net.SetOffline(0, true)
-							}
-						}
-					}
-					return false
-				})
-
-				wantTxs := make(map[string]bool)
-				batch := make([][]byte, 3)
-				for j := 0; j < 3; j++ {
-					tx := fmt.Sprintf("sq-crashed-p0-trial%d-tx%d", trial, j)
-					wantTxs[tx] = true
-					batch[j] = []byte(tx)
-				}
-				rawBatch, err := message.SerializeBatch(batch)
-				if err != nil {
-					t.Fatalf("SerializeBatch failed: %v", err)
-				}
-				replicas[0].HandleClientRequest(true, rawBatch)
-
-				live := []int{1, 2, 3}
-				seenTxs := make(map[string]int)
-				commitEp := 0
-				for ep := 1; ep <= 80 && len(seenTxs) < len(wantTxs); ep++ {
-					out := verifyAgreement(t, ctx, replicas, live, ep, 0)
-					for _, req := range out.Requests {
-						tx := string(req)
-						if wantTxs[tx] {
-							seenTxs[tx]++
-						}
-					}
-					commitEp = ep
-				}
-				for tx := range wantTxs {
-					if seenTxs[tx] != 1 {
-						t.Fatalf("trial %d: surviving SQ replicas failed to deliver crashed P0 tail tx %q: count=%d", trial, tx, seenTxs[tx])
-					}
-				}
-
-				// Verify surviving replicas flush any already-proposed in-flight carrier pipeline (<= maxLead)
-				// and quiesce completely instead of spinning unbounded empty epochs.
-				maxQuiesceEp := commitEp + replicas[1].maxSQPipelineLead() + 2
-				time.Sleep(220 * time.Millisecond)
-				snapEp := make([]int, 4)
-				for _, idx := range live {
-					replicas[idx].ngMu.Lock()
-					snapEp[idx] = replicas[idx].sqOrderEpoch
-					replicas[idx].ngMu.Unlock()
-					if snapEp[idx] > maxQuiesceEp {
-						t.Fatalf("trial %d: replica %d kept spinning to epoch %d after committing crashed P0 tail at epoch %d (cap %d)", trial, idx, snapEp[idx], commitEp, maxQuiesceEp)
-					}
-				}
-				time.Sleep(150 * time.Millisecond)
-				for _, idx := range live {
-					replicas[idx].ngMu.Lock()
-					laterEp := replicas[idx].sqOrderEpoch
-					replicas[idx].ngMu.Unlock()
-					if laterEp != snapEp[idx] {
-						t.Fatalf("trial %d: replica %d did not quiesce (epoch %d -> %d)", trial, idx, snapEp[idx], laterEp)
-					}
-				}
-			}()
-		}
-	})
-
-	t.Run("ByzantineWhisperSoleSenderCrashesAndQuiesces", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-		defer cancel()
-
-		cfg := buildTestConfig(4, SQ, 1, 0)
-		net, replicas := startInMemoryCluster(t, ctx, cfg)
-
-		// Faulty P0 whispers epoch-1 PCBW_PROPOSE ONLY to P1 (dropping 0->2 and 0->3) and immediately crashes.
-		net.SetDropFilter(func(src int64, dst int64, proto message.ProtocolType, inner []byte) bool {
-			if src == 0 && proto == message.ECRBC {
-				if m, err := message.DeserializeSQMessage(inner); err == nil && m.Mtype == message.PCBW_PROPOSE {
-					if m.Epoch > 1 || dst == 2 || dst == 3 {
-						return true
-					}
-					if dst == 1 {
-						go func() {
-							time.Sleep(2 * time.Millisecond)
-							net.SetOffline(0, true)
-						}()
-					}
-				}
-			}
-			return false
-		})
-
-		replicas[0].HandleClientRequest(false, []byte("sq-whisper-only-p1-tx"))
-
-		// Wait until surviving replicas probe fallback slot 1 of P0, decide ⊥, and quiesce cleanly.
-		live := []int{1, 2, 3}
-		quiesced := false
-		deadline := time.Now().Add(6 * time.Second)
-		for time.Now().Before(deadline) {
-			time.Sleep(120 * time.Millisecond)
-			s1 := make([]int, 4)
-			allSkipped := true
-			for _, idx := range live {
-				replicas[idx].ngMu.Lock()
-				s1[idx] = replicas[idx].sqOrderEpoch
-				if replicas[idx].sqSkipDrainUpTo[0] < 1 && replicas[idx].sqDelivered[0] < 1 {
-					allSkipped = false
-				}
-				replicas[idx].ngMu.Unlock()
-			}
-			if !allSkipped {
-				continue
-			}
-			time.Sleep(120 * time.Millisecond)
-			stable := true
-			for _, idx := range live {
-				replicas[idx].ngMu.Lock()
-				s2 := replicas[idx].sqOrderEpoch
-				replicas[idx].ngMu.Unlock()
-				if s2 != s1[idx] {
-					stable = false
-					break
-				}
-			}
-			if stable {
-				quiesced = true
-				break
-			}
-		}
-		if !quiesced {
-			t.Fatalf("surviving SQ replicas failed to quiesce after faulty P0 single-recipient whisper + crash")
-		}
-	})
-}
-
-func TestRetiAllVariantsLEStep2(t *testing.T) {
+func TestRetiLEStep2(t *testing.T) {
 	variants := []struct {
 		name  string
 		ctype ConsensusType
 	}{
-		{name: "RetiBFT_24_S2", ctype: RetiBFT},
-		{name: "RetiBFTOpt_26_S2", ctype: RetiBFTOpt},
-		{name: "RetiBFTFast_28_S2", ctype: RetiBFTFast},
+		{name: "RetiBFT_S2", ctype: RetiBFT},
 	}
 
 	for _, tc := range variants {

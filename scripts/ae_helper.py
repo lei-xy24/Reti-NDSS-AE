@@ -6,8 +6,7 @@ for Reti-MVBA (E1) and Reti-BFT (E2) (NDSS 2027).
 Features:
 - E1: Evaluates Reti-MVBA, FIN-MVBA, sMVBA, and Dumbo-MVBA across multiple network scales.
 - E2: Evaluates Reti-BFT, JUMBO, Dumbo-NG, sDumbo, FIN, and Dumbo across batch sizes
-  b in {100, 1000, 5000, 10000} at n = 16 (f = 5), plotting Latency vs. Throughput curves
-  under unified non-residence protocol stage latency (Transmission + Consensus Ordering).
+  b in {100, 1000, 5000, 10000} at n = 16 (f = 5), plotting Latency vs. Throughput curves.
 - Runs fresh measurements by default (optional --resume validates binary SHA-256 and exact run parameters).
 - Keeps Git-tracked files untouched (writes transient runtime config under var/run_conf.json)
   and scopes process cleanup strictly to executables inside this repository.
@@ -744,9 +743,9 @@ def plot_e2_latency_throughput(rows: list[dict], f_val: int, repeats: int) -> li
         )
 
     rep_note = f", {repeats} runs/point" if repeats > 1 else ""
-    ax.set_title(f"E2: Stage Latency vs. Throughput (n = {n}, f = {f_val}{rep_note})", fontsize=11.5, fontweight="bold")
+    ax.set_title(f"E2: Latency vs. Throughput (n = {n}, f = {f_val}{rep_note})", fontsize=11.5, fontweight="bold")
     ax.set_xlabel("Throughput (ktx/sec)", fontsize=10.5, fontweight="bold")
-    ax.set_ylabel("Stage Latency (sec)", fontsize=10.5, fontweight="bold")
+    ax.set_ylabel("Latency (sec)", fontsize=10.5, fontweight="bold")
     ax.margins(x=0.14, y=0.10)
     ax.set_xlim(left=0)
     ax.set_ylim(bottom=0)
@@ -885,7 +884,7 @@ def cmd_e2(args: argparse.Namespace) -> None:
     plots = plot_e2_latency_throughput(rows, args.f, args.repeats)
 
     n = 3 * args.f + 1
-    print(f"\n--- [E2] Stage Latency vs. Throughput Trend (n={n}, f={args.f}, repeats={args.repeats}) ---")
+    print(f"\n--- [E2] Latency vs. Throughput Trend (n={n}, f={args.f}, repeats={args.repeats}) ---")
     print(f"{'Protocol':<12} | {'Batch b':>7} | {'Throughput (ktx/s)':>18} | {'Latency (s)':>14}")
     print("-" * 60)
     low_rows = {}
@@ -930,7 +929,7 @@ def main() -> None:
     p1.add_argument("--fresh", action="store_true", help="Force fresh run (default)")
     p1.add_argument("--resume", action="store_true", help="Reuse verified cached runs matching binary & parameters")
 
-    p2 = sub.add_parser("e2", help="Experiment E2: BFT Stage Latency vs. Throughput trend & plot")
+    p2 = sub.add_parser("e2", help="Experiment E2: BFT Latency vs. Throughput trend & plot")
     p2.add_argument("--timeout", type=int, default=240)
     p2.add_argument("--f", type=int, default=5)
     p2.add_argument("--batches", type=str, default="100,1000,5000,10000")

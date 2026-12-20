@@ -2,7 +2,6 @@ package consensus
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"bftlib/src/broadcast/pb"
 	"bftlib/src/communication"
 	"bftlib/src/cryptolib"
-	"bftlib/src/dag/mysticeti"
 	"bftlib/src/logging"
 	"bftlib/src/message"
 	"bftlib/src/quorum"
@@ -24,36 +22,17 @@ import (
 	"time"
 )
 
-func TestAuditRegressionsWaitEpochAndFINNGMonotonic(t *testing.T) {
+func TestAuditRegressionsWaitEpochPrune(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// 1. FIN-NG out-of-order onWBRBCProgress must never regress r.ngCurrent or proposal eligibility.
-	cfgNG := buildTestConfig(4, FINNG, 3, 0)
+	cfg := buildTestConfig(4, ProtoConst, 3, 0)
 	q := quorum.NewParams(4)
 	suite := cryptolib.NewInMemoryCryptoSuite(4, q.SQuorumSize())
 	net := communication.NewInMemoryNetwork(4)
-	rep, err := NewReplica(ctx, "0", cfgNG, suite[0], net.TransportFor(0, suite[0]), logging.NewDiscardLogger())
+	rep, err := NewReplica(ctx, "0", cfg, suite[0], net.TransportFor(0, suite[0]), logging.NewDiscardLogger())
 	if err != nil {
 		t.Fatalf("NewReplica failed: %v", err)
-	}
-	rep.onWBRBCProgress([]int{1, 1, 1, 0})
-	rep.ngMu.Lock()
-	_, okBefore := rep.buildFINNGProposalLocked([]int{0, 0, 0, 0})
-	rep.ngMu.Unlock()
-	if !okBefore {
-		t.Fatalf("expected [1,1,1,0] to be eligible")
-	}
-	rep.onWBRBCProgress([]int{1, 1, 0, 0}) // delayed older snapshot
-	rep.ngMu.Lock()
-	cur := append([]int(nil), rep.ngCurrent...)
-	_, okAfter := rep.buildFINNGProposalLocked([]int{0, 0, 0, 0})
-	rep.ngMu.Unlock()
-	if cur[0] != 1 || cur[1] != 1 || cur[2] != 1 || cur[3] != 0 {
-		t.Fatalf("ngCurrent regressed after older snapshot: %v", cur)
-	}
-	if !okAfter {
-		t.Fatalf("proposal eligibility regressed after older snapshot")
 	}
 
 	// 2. WaitEpoch must deliver published outcome even if clearHistory prunes immediately,
@@ -265,9 +244,7 @@ func TestAuditRegressionsRetiDelayedHelpAndOfflineTimingPrune(t *testing.T) {
 		ctype    ConsensusType
 		omitSend bool
 	}{
-		{name: "RetiOpt26_LateSendUpgrade_Lead10", ctype: RetiBFTOpt, omitSend: false},
-		{name: "RetiOpt26_OnDemandShardHelp_Lead10", ctype: RetiBFTOpt, omitSend: true},
-		{name: "RetiFast28_OnDemandShardHelp_Lead10", ctype: RetiBFTFast, omitSend: true},
+		{name: "Reti_OnDemandShardHelp_Lead10", ctype: RetiBFT, omitSend: true},
 	}
 
 	for _, tc := range cases {
@@ -376,7 +353,7 @@ func TestAuditRegressionsRetiDelayedHelpAndOfflineTimingPrune(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		net, reps := startInMemoryCluster(t, ctx, buildTestConfig(4, RetiBFTFast, 1, 0))
+		net, reps := startInMemoryCluster(t, ctx, buildTestConfig(4, RetiBFT, 1, 0))
 		net.SetOffline(3, true)
 
 		for j := 0; j < 3; j++ {
@@ -409,88 +386,7 @@ func TestAuditRegressionsRetiDelayedHelpAndOfflineTimingPrune(t *testing.T) {
 	})
 }
 
-func TestAuditRegressionsSQBoundPullRespAndMysticetiSupportWait(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	// 1. SQ (25): unsolicited SQ_PULL_RESP (no active pull request) must NOT populate PCBW cache.
-	cfgSQ := buildTestConfig(4, SQ, 2, 0)
-	q := quorum.NewParams(4)
-	suite := cryptolib.NewInMemoryCryptoSuite(4, q.SQuorumSize())
-	netSQ := communication.NewInMemoryNetwork(4)
-	repSQ, err := NewReplica(ctx, "1", cfgSQ, suite[1], netSQ.TransportFor(1, suite[1]), logging.NewDiscardLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-	prop := message.SQBlockProposal{Sender: 0, Epoch: 1, Batch: []byte("unsolicited-batch")}
-	rawProp, err := prop.Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sumProp := sha256.Sum256(rawProp)
-	resp := message.SQMessage{
-		Mtype:      message.SQ_PULL_RESP,
-		Epoch:      1,
-		StartEpoch: 1,
-		Source:     2,
-		Leader:     0,
-		Chain:      [][]byte{rawProp},
-	}
-	rawResp, err := resp.Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	frameResp, err := message.WrapWithMAC(suite[2], 1, rawResp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repSQ.HandleMVBAMsg(frameResp)
-	if _, ok := repSQ.pcbw.GetChainProposals(0, 1, 1, sumProp[:]); ok {
-		t.Fatalf("unsolicited SQ_PULL_RESP must be rejected when no matching sqActivePull exists")
-	}
-
-	// 2. Mysticeti (27): waitMysticetiPrevRoundReady waits when seen r1 primary has < 2f+1 support votes at r2.
-	cfgM := buildTestConfig(4, Mysticeti, 2, 0)
-	netM := communication.NewInMemoryNetwork(4)
-	repM, err := NewReplica(ctx, "1", cfgM, suite[1], netM.TransportFor(1, suite[1]), logging.NewDiscardLogger())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signAndIngest := func(author int64, round int, parents [][32]byte) [32]byte {
-		wb := message.MysticetiWireBlock{Author: author, Round: round, Parents: parents}
-		h := wb.ComputeHash()
-		wb.Sig = suite[author].ECDSA().Sign(mysticeti.FormatBlockSigPayload(author, round, h))
-		msg := message.MysticetiMessage{Mtype: message.MYSTICETI_BLOCK, Source: author, Block: wb}
-		raw, err := msg.Serialize()
-		if err != nil {
-			t.Fatal(err)
-		}
-		frame, err := message.WrapWithMAC(suite[author], repM.id, raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		repM.HandleECRBCMsg(frame)
-		return h
-	}
-	r1 := make([][32]byte, 4)
-	for i := 0; i < 4; i++ {
-		r1[i] = signAndIngest(int64(i), 1, nil)
-	}
-	// Round 2: authors 1, 2, 3 present (ownPrevReady && quorumReady && allProposersPresent), only author 1 supports r1[0].
-	_ = signAndIngest(1, 2, [][32]byte{r1[1], r1[0], r1[2]})
-	_ = signAndIngest(2, 2, [][32]byte{r1[2], r1[1], r1[3]})
-	_ = signAndIngest(3, 2, [][32]byte{r1[3], r1[2], r1[1]})
-
-	start := time.Now()
-	if !repM.waitMysticetiPrevRoundReady(2, 120*time.Millisecond) {
-		t.Fatalf("waitMysticetiPrevRoundReady returned false")
-	}
-	if elapsed := time.Since(start); elapsed < 100*time.Millisecond {
-		t.Fatalf("expected waitMysticetiPrevRoundReady to wait >=100ms when r1 primary has only 1 support vote, elapsed=%v", elapsed)
-	}
-}
-
-func TestAuditRegressionsDumboAndRetiFastPhaseBoundaries(t *testing.T) {
+func TestAuditRegressionsDumboPhaseBoundaries(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 

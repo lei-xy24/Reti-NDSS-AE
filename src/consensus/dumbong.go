@@ -15,8 +15,19 @@ import (
 	"github.com/vmihailenco/msgpack"
 )
 
+const KeepHistorySlots = 20
+
+type slotTarget struct {
+	sender int64
+	slot   int
+}
+
 type dumbongProposal struct {
 	Certs []qcbroadcast.SlotCert
+}
+
+func (r *Replica) isLoopbackCluster() bool {
+	return !isRemoteWANConfig(r.cfg)
 }
 
 func (r *Replica) onQCBroadcastProgress(_ []qcbroadcast.SlotCert) {

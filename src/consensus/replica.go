@@ -7,31 +7,25 @@ import (
 	"log"
 	"bftlib/src/aba/coin"
 	"bftlib/src/aba/hbbft"
-	"bftlib/src/aba/mba"
 	"bftlib/src/aba/pisa"
 	"bftlib/src/apid"
 	"bftlib/src/broadcast"
 	"bftlib/src/broadcast/apdb"
-	"bftlib/src/broadcast/avwbrbc"
 	"bftlib/src/broadcast/ecrbc"
 	"bftlib/src/broadcast/pb"
-	"bftlib/src/broadcast/pcbw"
 	"bftlib/src/broadcast/prbc"
 	"bftlib/src/broadcast/qcbroadcast"
 	"bftlib/src/broadcast/ra"
 	"bftlib/src/broadcast/tpke"
-	"bftlib/src/broadcast/wbrbc"
 	"bftlib/src/broadcast/wrbc"
 	"bftlib/src/communication"
 	"bftlib/src/config"
 	"bftlib/src/cryptolib"
-	"bftlib/src/dag/mysticeti"
 	"bftlib/src/logging"
 	"bftlib/src/message"
 	"bftlib/src/mvba/ckpsmvba"
 	"bftlib/src/mvba/constmvba"
 	"bftlib/src/mvba/dumbomvba"
-	"bftlib/src/mvba/finmvbaq"
 	"bftlib/src/mvba/smvba"
 	"bftlib/src/quorum"
 	"bftlib/src/utils"
@@ -45,16 +39,11 @@ type ConsensusType int
 
 const (
 	ProtoConst ConsensusType = 17
-	FINNG      ConsensusType = 18
 	Dumbo      ConsensusType = 19
 	SDumbo     ConsensusType = 20
 	DumboNG    ConsensusType = 21
 	JUMBO      ConsensusType = 22
-	RetiBFT    ConsensusType = 24
-	SQ         ConsensusType = 25
-	RetiBFTOpt  ConsensusType = 26
-	Mysticeti   ConsensusType = 27
-	RetiBFTFast ConsensusType = 28
+	RetiBFT    ConsensusType = 28
 )
 
 const KeepHistoryEpochs = 5
@@ -89,31 +78,21 @@ type Replica struct {
 
 	broadcaster broadcast.Broadcaster
 	wrbc        *wrbc.Engine
-	wbrbc       *wbrbc.Engine
-	avwbrbc     *avwbrbc.Engine
 	prbc        *prbc.Engine
 	tpke        *tpke.Engine
 	sdumboPB    *pb.Engine
 	qcbc        *qcbroadcast.Engine
 	apdb        *apdb.Engine
-	ctRA        *ra.CTEngine
-	optCTRA     *ra.OptCTEngine
 	fastCTRA    *ra.FastCTEngine
-	optAPID     *apid.OptimizedEngine
-	lazyOptAPID *apid.LazyOptimizedEngine
 	fastAPID    *apid.FastAPIDEngine
-	pcbw        *pcbw.Engine
-	mba         *mba.Engine
 	coin        *coin.Engine
 	highCoin    *coin.Engine
 	aba         *pisa.Engine
 	hbbftABA    *hbbft.Engine
 	mvba        *constmvba.Engine
-	finmvbaq    *finmvbaq.Engine
 	ckps        *ckpsmvba.Engine
 	smvba       *smvba.Engine
 	dumbomvba   *dumbomvba.Engine
-	mysticeti   *mysticeti.Engine
 
 	mu              sync.Mutex
 	rbcCond         *sync.Cond
@@ -155,20 +134,6 @@ type Replica struct {
 	retiPeerLastTxSlot   []int
 	retiLastPickedLE     []int
 	retiSafeCap          []int
-	reti24MaxBundle      int
-
-	sqWakeCh           chan struct{}
-	sqDelivered        []int
-	sqDeliveredHash    [][]byte
-	sqActivePull       *sqPullTarget
-	sqFallbackSlot     []int
-	sqSkipDrainUpTo    []int
-	sqOrderEpoch       int
-	sqMyLastTxEpoch    int
-	sqMinExchangeEpoch int
-	sqExchanges        map[int]*sqExchangeState
-	sqProposeStartMs   map[int]int64
-	sqSelfTxStartMs    map[int]int64
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -258,16 +223,6 @@ func NewReplica(
 			ctx, id64, n, members, q, crypto, transport,
 			r.wrbc, r.coin, r.aba, logger, cfg.Verbose, cfg.SleepTimer,
 		)
-	case FINNG:
-		wb := wbrbc.NewEngine(id64, n, crypto, transport, logger, cfg.Verbose, cfg.FairnessBeta)
-		wb.SetProgressHandler(r.onWBRBCProgress)
-		r.wbrbc = wb
-		avw := avwbrbc.NewEngine(id64, n, crypto, transport, logger, cfg.Verbose, cfg.FairnessBeta)
-		r.avwbrbc = avw
-		r.finmvbaq = finmvbaq.NewEngine(
-			ctx, id64, n, members, q, crypto, transport,
-			avw, r.coin, r.aba, logger, cfg.Verbose,
-		)
 	case Dumbo:
 		if crypto == nil || crypto.BLS() == nil {
 			cancel()
@@ -313,52 +268,7 @@ func NewReplica(
 	case RetiBFT:
 		if crypto == nil || crypto.ECDSA() == nil || crypto.HighPRF() == nil {
 			cancel()
-			return nil, fmt.Errorf("consensus Reti-BFT (24) requires ECDSA and high-threshold PRF keys (run bin/keygen first)")
-		}
-		r.retiWakeCh = make(chan struct{}, 1)
-		r.retiW = make([]int, n)
-		for i := 0; i < n; i++ {
-			r.retiW[i] = 1
-		}
-		r.retiContigDispersed = make([]int, n)
-		r.retiMinDispersedSlot = make([]int, n)
-		r.retiDispersedSlots = make([]map[int]struct{}, n)
-		r.retiRepSenders = make(map[int]map[int64]struct{})
-		r.retiR = make(map[int]bool)
-		r.retiPeerLastTxSlot = make([]int, n)
-		r.highCoin = coin.NewHighThresholdEngine(id64, n, q, crypto.HighPRF(), transport, logger, cfg.Verbose)
-		r.ctRA = ra.NewCTEngine(id64, n, message.RBC, crypto, transport, logger)
-		r.optAPID = apid.NewOptimizedEngine(id64, n, message.ECRBC, crypto, transport, r.ctRA, r.aba, logger)
-		r.optAPID.SetDispersedHandler(r.onRetiBFTDispersed)
-		r.optAPID.SetBundleValidator(r.validateRetiBFTBundle)
-	case RetiBFTOpt:
-		if crypto == nil || crypto.ECDSA() == nil || crypto.HighPRF() == nil {
-			cancel()
-			return nil, fmt.Errorf("consensus Reti-BFT-Opt (26) requires ECDSA and high-threshold PRF keys (run bin/keygen first)")
-		}
-		r.retiWakeCh = make(chan struct{}, 1)
-		r.retiW = make([]int, n)
-		for i := 0; i < n; i++ {
-			r.retiW[i] = 1
-		}
-		r.retiContigDispersed = make([]int, n)
-		r.retiMinDispersedSlot = make([]int, n)
-		r.retiDispersedSlots = make([]map[int]struct{}, n)
-		r.retiRepSenders = make(map[int]map[int64]struct{})
-		r.retiR = make(map[int]bool)
-		r.retiPeerLastTxSlot = make([]int, n)
-		r.highCoin = coin.NewHighThresholdEngine(id64, n, q, crypto.HighPRF(), transport, logger, cfg.Verbose)
-		r.optCTRA = ra.NewOptCTEngine(id64, n, message.RBC, message.MVBA, crypto, transport, logger)
-		r.lazyOptAPID = apid.NewLazyOptimizedEngine(id64, n, message.ECRBC, message.MVBA, crypto, transport, r.optCTRA, r.aba, logger)
-		if !communication.IsInMemoryTransport(transport) && !isRemoteWANConfig(cfg) {
-			r.lazyOptAPID.SetRetentionBudget(3, 8, 128*1024*1024)
-		}
-		r.lazyOptAPID.SetDispersedHandler(r.onRetiBFTDispersed)
-		r.lazyOptAPID.SetBundleValidator(r.validateRetiBFTBundle)
-	case RetiBFTFast:
-		if crypto == nil || crypto.ECDSA() == nil || crypto.HighPRF() == nil {
-			cancel()
-			return nil, fmt.Errorf("consensus Reti-BFT-Fast (28) requires ECDSA and high-threshold PRF keys (run bin/keygen first)")
+			return nil, fmt.Errorf("consensus Reti-BFT (28) requires ECDSA and high-threshold PRF keys (run bin/keygen first)")
 		}
 		r.retiWakeCh = make(chan struct{}, 1)
 		r.retiW = make([]int, n)
@@ -389,27 +299,6 @@ func NewReplica(
 		}
 		r.fastAPID.SetDispersedHandler(r.onRetiBFTDispersed)
 		r.fastAPID.SetBundleValidator(r.validateRetiBFTBundle)
-	case SQ:
-		r.aba.SetBiasRoundZero(false)
-		r.sqWakeCh = make(chan struct{}, 1)
-		r.sqDelivered = make([]int, n)
-		r.sqDeliveredHash = make([][]byte, n)
-		r.sqFallbackSlot = make([]int, n)
-		r.sqSkipDrainUpTo = make([]int, n)
-		r.sqExchanges = make(map[int]*sqExchangeState)
-		r.sqProposeStartMs = make(map[int]int64)
-		r.sqSelfTxStartMs = make(map[int]int64)
-		r.pcbw = pcbw.NewEngine(id64, n, message.ECRBC, crypto, transport, logger)
-		r.pcbw.SetPeerEpochHandler(r.onSQPeerEpoch)
-		r.pcbw.SetSecondaryHandler(r.onSQSecondaryDeliver)
-		r.mba = mba.NewEngine(id64, n, message.MVBA, crypto, transport, r.aba, logger)
-	case Mysticeti:
-		if crypto == nil || crypto.ECDSA() == nil {
-			cancel()
-			return nil, fmt.Errorf("consensus Mysticeti (27) requires ECDSA keys (run bin/keygen first)")
-		}
-		r.mysticeti = mysticeti.NewEngine(id64, n, message.ECRBC, message.MVBA, crypto, transport, logger)
-		r.mysticeti.SetCommitHandler(r.onMysticetiRoundCommit)
 	default:
 		cancel()
 		return nil, fmt.Errorf("unsupported consensus type %d", cfg.Consensus)
@@ -421,11 +310,6 @@ func NewReplica(
 // Start launches the replica's consensus loop(s).
 func (r *Replica) Start() {
 	r.startOnce.Do(func() {
-		if r.consensusType == FINNG {
-			go r.runFINNGBroadcaster()
-			go r.runFINNGOrderer()
-			return
-		}
 		if r.consensusType == DumboNG {
 			go r.runQCBroadcaster()
 			go r.runDumboNGOrderer()
@@ -439,25 +323,6 @@ func (r *Replica) Start() {
 		if r.consensusType == RetiBFT {
 			go r.runRetiBFTTransmitter()
 			go r.runRetiBFTOrderer()
-			return
-		}
-		if r.consensusType == RetiBFTOpt {
-			go r.runRetiBFTOptTransmitter()
-			go r.runRetiBFTOptOrderer()
-			return
-		}
-		if r.consensusType == RetiBFTFast {
-			go r.runRetiBFTFastTransmitter()
-			go r.runRetiBFTFastOrderer()
-			return
-		}
-		if r.consensusType == SQ {
-			go r.runSQProposer()
-			go r.runSQOrderer()
-			return
-		}
-		if r.consensusType == Mysticeti {
-			go r.runMysticetiLoop()
 			return
 		}
 		close(r.ngBroadcasterDone)
@@ -604,8 +469,6 @@ func (r *Replica) protocolName() string {
 	switch r.consensusType {
 	case ProtoConst:
 		return "FIN"
-	case FINNG:
-		return "FIN-NG"
 	case Dumbo:
 		return "Dumbo"
 	case SDumbo:
@@ -616,14 +479,6 @@ func (r *Replica) protocolName() string {
 		return "JUMBO"
 	case RetiBFT:
 		return "Reti-BFT"
-	case RetiBFTOpt:
-		return "Reti-BFT-Opt"
-	case RetiBFTFast:
-		return "Reti-BFT"
-	case SQ:
-		return "SQ"
-	case Mysticeti:
-		return "Mysticeti"
 	default:
 		return "Consensus"
 	}
@@ -1075,25 +930,9 @@ func (r *Replica) HandleClientRequest(isBatch bool, payload []byte) {
 }
 
 func (r *Replica) HandleRBCMsg(raw []byte) {
-	if r.consensusType == SQ {
-		r.handleSQRBCMsg(raw)
-		return
-	}
-	if r.consensusType == RetiBFTFast {
+	if r.consensusType == RetiBFT {
 		if r.fastCTRA != nil {
 			r.fastCTRA.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == RetiBFTOpt {
-		if r.optCTRA != nil {
-			r.optCTRA.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == RetiBFT {
-		if r.ctRA != nil {
-			r.ctRA.HandleMsg(raw)
 		}
 		return
 	}
@@ -1118,12 +957,6 @@ func (r *Replica) HandleRBCMsg(raw []byte) {
 		}
 		return
 	}
-	if r.consensusType == FINNG {
-		if r.avwbrbc != nil {
-			r.avwbrbc.HandleMsg(raw)
-		}
-		return
-	}
 	if r.consensusType == ProtoConst {
 		if r.wrbc != nil {
 			r.wrbc.HandleMsg(raw)
@@ -1133,31 +966,9 @@ func (r *Replica) HandleRBCMsg(raw []byte) {
 }
 
 func (r *Replica) HandleECRBCMsg(raw []byte) {
-	if r.consensusType == Mysticeti {
-		if r.mysticeti != nil {
-			r.mysticeti.HandleDataMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == SQ {
-		r.handleSQECRBCMsg(raw)
-		return
-	}
-	if r.consensusType == RetiBFTFast {
+	if r.consensusType == RetiBFT {
 		if r.fastAPID != nil {
 			r.fastAPID.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == RetiBFTOpt {
-		if r.lazyOptAPID != nil {
-			r.lazyOptAPID.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == RetiBFT {
-		if r.optAPID != nil {
-			r.optAPID.HandleMsg(raw)
 		}
 		return
 	}
@@ -1173,38 +984,12 @@ func (r *Replica) HandleECRBCMsg(raw []byte) {
 		}
 		return
 	}
-	if r.consensusType == FINNG {
-		if r.wbrbc != nil {
-			r.wbrbc.HandleMsg(raw)
-		}
-		return
-	}
 	if (r.consensusType == ProtoConst || r.consensusType == Dumbo) && r.broadcaster != nil {
 		r.broadcaster.HandleMsg(raw)
 	}
 }
 
 func (r *Replica) HandleMVBAMsg(raw []byte) {
-	if r.consensusType == Mysticeti {
-		if r.mysticeti != nil {
-			r.mysticeti.HandleCtrlMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == SQ {
-		if r.mba != nil {
-			r.mba.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == RetiBFTFast {
-		r.handleRetiBFTFastMVBAMsg(raw)
-		return
-	}
-	if r.consensusType == RetiBFTOpt {
-		r.handleRetiBFTOptMVBAMsg(raw)
-		return
-	}
 	if r.consensusType == RetiBFT {
 		r.handleRetiBFTMVBAMsg(raw)
 		return
@@ -1218,12 +1003,6 @@ func (r *Replica) HandleMVBAMsg(raw []byte) {
 	if r.consensusType == Dumbo {
 		if r.ckps != nil {
 			r.ckps.HandleMsg(raw)
-		}
-		return
-	}
-	if r.consensusType == FINNG {
-		if r.finmvbaq != nil {
-			r.finmvbaq.HandleMsg(raw)
 		}
 		return
 	}

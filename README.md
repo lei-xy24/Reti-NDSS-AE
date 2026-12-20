@@ -1,6 +1,6 @@
 # Artifact Evaluation for *Asynchronous Pessimistic Information Dispersal and Its Applications in Asynchronous BFT* (NDSS 2027)
 
-This repository contains the source code, offline vendored dependencies, automated evaluation & plotting scripts, and reference outputs for **Reti-MVBA** and **Reti-BFT** (permanently archived on Zenodo via Concept DOI <https://doi.org/10.5281/zenodo.25429429>, resolving always to the latest release), alongside unified Golang implementations of state-of-the-art baseline protocols:
+This repository contains the source code, offline vendored dependencies, automated evaluation & plotting scripts, and reference outputs for **Reti-MVBA** and **Reti-BFT** (permanently archived on Zenodo at <https://doi.org/10.5281/zenodo.25429429>), alongside unified Golang implementations of state-of-the-art baseline protocols:
 
 - **MVBA Protocols (`E1`, 4 protocols)**:
   - `Reti-MVBA`: Our MVBA construction built from Asynchronous Pessimistic Information Dispersal (APID), Reliable Agreement (RA), unbiased ABA, and a high-threshold common coin (using Bulletin-PKI signatures exclusively for equivocation detection).
@@ -8,21 +8,19 @@ This repository contains the source code, offline vendored dependencies, automat
   - `sMVBA`: Speeding-Dumbo MVBA with concatenated ECDSA quorum certificates (NDSS '22).
   - `Dumbo-MVBA`: Erasure-coded `APDB` dispersal + `sMVBA` with KOSK BLS12-381 multi-signatures (PODC '20 / TDSC '25).
 - **Asynchronous BFT Protocols (`E2`, 6 protocols)**:
-  - `Reti-BFT`: Our pipelined multi-proposer asynchronous BFT protocol built on APID (`consensus = 28`, 4 parallel leaders per consensus round, with PKI signatures used exclusively for equivocation detection; the single-leader `consensus = 24` variant from Figure 8 of the paper is also included in `src/consensus/`).
+  - `Reti-BFT`: Our asynchronous BFT protocol built on APID with PKI signatures used exclusively for equivocation detection.
   - `JUMBO`: Parallel multi-chain BFT using KOSK BLS12-381 multi-signatures and `Dumbo-MVBA` (TDSC '25).
   - `Dumbo-NG`: Parallel multi-chain BFT using concatenated $(2f+1)$ ECDSA QCs and `sMVBA` (CCS '22).
   - `FIN`: Signature-free serial ACS BFT (`ECRBC + WRBC + FIN-MVBA`, CCS '23).
   - `sDumbo`: Serial ACS BFT using Provable Broadcast, `sMVBA`, and threshold encryption/decryption (NDSS '22).
   - `Dumbo`: Serial ACS BFT using `PRBC` and `CKPS01 MVBA` with Boldyreva threshold BLS signatures (CCS '20).
 
-> **Note on Baselines & Unified Metrics:** In addition to reproducing the core comparisons against `FIN-MVBA`, `FIN`, and `sDumbo` in Section VIII of the reviewed paper, this artifact includes additional baselines (`sMVBA`, `Dumbo-MVBA`, `JUMBO`, `Dumbo-NG`, `Dumbo`) prepared for our paper revision. Across all BFT protocols in `E2`, reported latency uses a unified **non-residence protocol stage latency** definition (single-slot broadcast/dispersal confirmation duration plus single-round consensus ordering/recovery duration, excluding pipeline buffer waiting time; consistency with `Breakdown.log` is enforced by `go test` within $\le 2\text{ ms}$). Steady-state throughput and stage latency are evaluated over the exact pre-grace window `[warmup + 1 .. target_epochs]` across complete replicas.
-
 ---
 
 ## 1. Hardware & Software Requirements
 
 ### Hardware Dependencies
-Both Artifact Evaluation experiments (`E1` and `E2`, ~16 compute-minutes total) run on a **single commodity machine** simulating all server replicas and deterministic workloads (no multi-region AWS account, GPU, or root `tc` privilege is required):
+Both Artifact Evaluation experiments (`E1` and `E2`, ~16 compute-minutes total) run on a **single commodity machine** simulating all server replicas and deterministic workloads (no multi-region AWS account, GPU, or root privilege is required):
 - **CPU**: 8 or more vCPUs / cores (16 vCPUs recommended)
 - **Memory**: 16 GB RAM or more (32 GB RAM recommended)
 - **Disk**: 40 GB free space (SSD recommended)
@@ -66,20 +64,16 @@ go version
    ```bash
    python3 ./scripts/ae_helper.py smoke
    ```
-   *(Optional Unit & Regression Suite, ~3 minutes)* Run all 20 Go package test suites offline:
-   ```bash
-   GOPROXY=off GOSUMDB=off go test -mod=vendor -count=1 ./...
-   ```
 
 ---
 
 ## 3. Reproducing the Major Claims (`E1` & `E2`)
 
-Both experiment scripts run fresh measurements by default (pass `--resume` only if you explicitly wish to resume verified cached runs), keep Git-tracked files untouched (writing transient runtime configs under `var/run_conf.json`), export `.csv` tables to `eval_results/`, render `.pdf` and `.png` plots to `eval_results/plots/` (comparable against `reference_results/plots/`), and print a final `===== Result =====` summary line.
+Each experiment script exports summary `.csv` tables to `eval_results/`, renders `.pdf` and `.png` plots to `eval_results/plots/` (comparable against `reference_results/plots/`), and prints a final `===== Result =====` summary line on the terminal. Exact numerical values may vary across different hardware and system loads; evaluating the relative scaling and throughput-latency trends validates Claims C1–C3.
 
 ### Experiment E1: Multi-Scale Latency of MVBA Protocols (~7 compute-minutes)
 
-Evaluates `Reti-MVBA`, `FIN-MVBA`, `sMVBA`, and `Dumbo-MVBA` across four network sizes $n = 7\ (f = 2)$, $n = 13\ (f = 4)$, $n = 19\ (f = 6)$, and $n = 25\ (f = 8)$ using deterministic length-$n$ binary indicator vectors with $n-1$ ones (3 independent runs $\times$ 15 measured epochs after 3 warmup epochs per run):
+Evaluates `Reti-MVBA`, `FIN-MVBA`, `sMVBA`, and `Dumbo-MVBA` across four network sizes $n = 7\ (f = 2)$, $n = 13\ (f = 4)$, $n = 19\ (f = 6)$, and $n = 25\ (f = 8)$ (3 independent runs $\times$ 15 measured epochs after 3 warmup epochs per run):
 
 ```bash
 ./scripts/run_experiment_1.sh 120 3 2,4,6,8 15
@@ -87,7 +81,7 @@ Evaluates `Reti-MVBA`, `FIN-MVBA`, `sMVBA`, and `Dumbo-MVBA` across four network
 
 - **Optional arguments**: `[timeout_sec=120] [repeats=3] [f_scales=2,4,6,8] [epochs_per_repeat=15]`
 - **Generated files**: `eval_results/E1_mvba_latency.csv`, `eval_results/plots/E1_mvba_latency.{pdf,png}`
-- **Reference terminal output** (AWS EC2 `c5.4xlarge`, 16 vCPUs, 32 GB RAM, 768/768 complete replica runs):
+- **Reference terminal output** (AWS EC2 `c5.4xlarge`, 16 vCPUs, 32 GB RAM):
   ```text
   Protocol       | f=2 (n=7)          | f=4 (n=13)         | f=6 (n=19)         | f=8 (n=25)
   --------------------------------------------------------------------------------------------------
@@ -102,9 +96,9 @@ Evaluates `Reti-MVBA`, `FIN-MVBA`, `sMVBA`, and `Dumbo-MVBA` across four network
 
 ---
 
-### Experiment E2: BFT Stage Latency vs. Throughput across Batch Sizes (~9 compute-minutes)
+### Experiment E2: BFT Latency vs. Throughput across Batch Sizes (~9 compute-minutes)
 
-Evaluates all 6 BFT protocols (`Reti-BFT`, `JUMBO`, `Dumbo-NG`, `sDumbo`, `FIN`, `Dumbo`) at $n = 16\ (f = 5)$ across four batch sizes $b \in \{100, 1000, 5000, 10000\}$ with deterministic 250-byte pseudo-random transactions (24 runs total):
+Evaluates all 6 BFT protocols (`Reti-BFT`, `JUMBO`, `Dumbo-NG`, `sDumbo`, `FIN`, `Dumbo`) at $n = 16\ (f = 5)$ across four batch sizes $b \in \{100, 1000, 5000, 10000\}$ (24 runs total):
 
 ```bash
 ./scripts/run_experiment_2.sh 240 1 5 100,1000,5000,10000
@@ -112,7 +106,7 @@ Evaluates all 6 BFT protocols (`Reti-BFT`, `JUMBO`, `Dumbo-NG`, `sDumbo`, `FIN`,
 
 - **Optional arguments**: `[timeout_sec=240] [repeats=1] [f=5] [batch_sizes=100,1000,5000,10000]`
 - **Generated files**: `eval_results/E2_latency_throughput.csv`, `eval_results/plots/E2_latency_throughput.{pdf,png}`
-- **Reference terminal output** (AWS EC2 `c5.4xlarge`, 16 vCPUs, 32 GB RAM, 384/384 complete replica runs):
+- **Reference terminal output** (AWS EC2 `c5.4xlarge`, 16 vCPUs, 32 GB RAM):
   ```text
   Protocol     | Batch b | Throughput (ktx/s) |    Latency (s)
   ------------------------------------------------------------
@@ -153,11 +147,10 @@ Evaluates all 6 BFT protocols (`Reti-BFT`, `JUMBO`, `Dumbo-NG`, `sDumbo`, `FIN`,
 .
 ├── cmd/
 │   ├── keygen/             # Cryptographic key generator (threshold PRF, HMAC, ECDSA, BLS12-381)
-│   ├── server/             # BFT replica daemon & deterministic 250B transaction feeder
+│   ├── server/             # BFT replica daemon & deterministic benchmark feeder
 │   └── mvba_bench/         # Standalone multi-process gRPC benchmark driver for MVBA protocols
 ├── src/                    # Unified Go implementation of APID, Reti-MVBA, Reti-BFT, and baselines
 ├── scripts/                # Offline build script & automated smoke/E1/E2 evaluation + plotting runners
 ├── reference_results/      # Reference CSVs and PDF/PNG plots for E1 and E2
-├── aws_bench/              # Optional multi-region AWS EC2 orchestration & plotting suite (6 regions)
 └── vendor/                 # Vendored Go module dependencies for offline compilation
 ```

@@ -26,16 +26,11 @@ func TestAllProtocolsBreakdownEvaAndCleanNormalLogs(t *testing.T) {
 		batchesPerNode  int
 	}{
 		{name: "FIN_17", ctype: ProtoConst, expectedHeader: "RBC1:RBC2:RABA", expectedNumbers: 3, batchesPerNode: 2},
-		{name: "FINNG_18", ctype: FINNG, expectedHeader: "Transmission:avwBRBC:RABA", expectedNumbers: 3, batchesPerNode: 6},
 		{name: "Dumbo_19", ctype: Dumbo, expectedHeader: "PRBC:CBC_CommitRBC:ABA:TPKE", expectedNumbers: 4, batchesPerNode: 2},
 		{name: "sDumbo_20", ctype: SDumbo, expectedHeader: "PB:SPB_Election:Vote_Output:TPKE", expectedNumbers: 4, batchesPerNode: 2},
 		{name: "DumboNG_21", ctype: DumboNG, expectedHeader: "Transmission:SPB_Election:Vote_Output", expectedNumbers: 3, batchesPerNode: 6},
 		{name: "JUMBO_22", ctype: JUMBO, expectedHeader: "Transmission:APDB_PD:sMVBA:APDB_RC", expectedNumbers: 4, batchesPerNode: 6},
-		{name: "RetiBFT_24", ctype: RetiBFT, expectedHeader: "Transmission:Election:RA:RABA", expectedNumbers: 4, batchesPerNode: 3},
-		{name: "SQ_25", ctype: SQ, expectedHeader: "Propose:Election:Exchange:MBA", expectedNumbers: 4, batchesPerNode: 3},
-		{name: "RetiBFTOpt_26", ctype: RetiBFTOpt, expectedHeader: "Transmission:Election:RA:RABA", expectedNumbers: 4, batchesPerNode: 3},
-		{name: "Mysticeti_27", ctype: Mysticeti, expectedHeader: "DAGDisseminate:CertPattern:CommitOrder", expectedNumbers: 3, batchesPerNode: 3},
-		{name: "RetiBFTFast_28", ctype: RetiBFTFast, expectedHeader: "Transmission:Election:RA:RABA", expectedNumbers: 4, batchesPerNode: 3},
+		{name: "RetiBFT_28", ctype: RetiBFT, expectedHeader: "Transmission:Election:RA:RABA", expectedNumbers: 4, batchesPerNode: 3},
 	}
 
 	bannedSpam := []string{
@@ -121,7 +116,7 @@ func TestAllProtocolsBreakdownEvaAndCleanNormalLogs(t *testing.T) {
 					if ep >= tc.batchesPerNode {
 						break
 					}
-				} else if tc.ctype == FINNG || tc.ctype == DumboNG || tc.ctype == JUMBO {
+				} else if tc.ctype == DumboNG || tc.ctype == JUMBO {
 					// NG protocols stream continuously; if epoch 1 already absorbed the initial burst, feed 2 fresh batches so epoch 2 runs.
 					if nonEmptyEpochs >= 2 {
 						break
@@ -224,8 +219,7 @@ func TestAllProtocolsBreakdownEvaAndCleanNormalLogs(t *testing.T) {
 					t.Fatalf("%s unexpected Eva.log line %q", tc.name, line)
 				}
 				// Verify unified non-residence stage latency: Eva.log e2eLatency aligns with Breakdown.log stage sum.
-				if tc.ctype == FINNG || tc.ctype == DumboNG || tc.ctype == JUMBO ||
-					tc.ctype == RetiBFT || tc.ctype == RetiBFTOpt || tc.ctype == RetiBFTFast || tc.ctype == SQ {
+				if tc.ctype == DumboNG || tc.ctype == JUMBO || tc.ctype == RetiBFT {
 					evaLat, convErr := strconv.ParseInt(fields[6], 10, 64)
 					if convErr != nil {
 						t.Fatalf("%s invalid Eva.log latency in %q", tc.name, line)

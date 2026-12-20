@@ -39,16 +39,11 @@ func TestAllProtocolsScaleF10N31(t *testing.T) {
 		crashedNodes   []int
 	}{
 		{name: "FIN_17_f10", ctype: ProtoConst, expectedHeader: "RBC1:RBC2:RABA", batchesPerNode: 2, minEpochs: 2, crashedNodes: []int{28, 29, 30}},
-		{name: "FINNG_18_f10", ctype: FINNG, expectedHeader: "Transmission:avwBRBC:RABA", batchesPerNode: 6, minEpochs: 2, crashedNodes: []int{29, 30}},
 		{name: "Dumbo_19_f10", ctype: Dumbo, expectedHeader: "PRBC:CBC_CommitRBC:ABA:TPKE", batchesPerNode: 2, minEpochs: 2, crashedNodes: []int{29, 30}},
 		{name: "sDumbo_20_f10", ctype: SDumbo, expectedHeader: "PB:SPB_Election:Vote_Output:TPKE", batchesPerNode: 2, minEpochs: 2, crashedNodes: []int{29, 30}},
 		{name: "DumboNG_21_f10", ctype: DumboNG, expectedHeader: "Transmission:SPB_Election:Vote_Output", batchesPerNode: 6, minEpochs: 2, crashedNodes: []int{29, 30}},
 		{name: "JUMBO_22_f10", ctype: JUMBO, expectedHeader: "Transmission:APDB_PD:sMVBA:APDB_RC", batchesPerNode: 6, minEpochs: 2, crashedNodes: []int{29, 30}},
-		{name: "RetiBFT_24_f10", ctype: RetiBFT, expectedHeader: "Transmission:Election:RA:RABA", batchesPerNode: 4, minEpochs: 4, crashedNodes: []int{29, 30}},
-		{name: "SQ_25_f10", ctype: SQ, expectedHeader: "Propose:Election:Exchange:MBA", batchesPerNode: 4, minEpochs: 4, crashedNodes: []int{29, 30}},
-		{name: "RetiBFTOpt_26_f10", ctype: RetiBFTOpt, expectedHeader: "Transmission:Election:RA:RABA", batchesPerNode: 4, minEpochs: 4, crashedNodes: []int{29, 30}},
-		{name: "Mysticeti_27_f10", ctype: Mysticeti, expectedHeader: "DAGDisseminate:CertPattern:CommitOrder", batchesPerNode: 5, minEpochs: 4, crashedNodes: []int{1, 29, 30}},
-		{name: "RetiBFTFast_28_f10", ctype: RetiBFTFast, expectedHeader: "Transmission:Election:RA:RABA", batchesPerNode: 4, minEpochs: 4, crashedNodes: []int{29, 30}},
+		{name: "RetiBFT_28_f10", ctype: RetiBFT, expectedHeader: "Transmission:Election:RA:RABA", batchesPerNode: 4, minEpochs: 4, crashedNodes: []int{29, 30}},
 	}
 
 	for _, tc := range cases {
@@ -137,7 +132,7 @@ func TestAllProtocolsScaleF10N31(t *testing.T) {
 				if len(out.Requests) > 0 {
 					nonEmptyEpochs++
 				}
-				if (tc.ctype == FINNG || tc.ctype == DumboNG || tc.ctype == JUMBO) && nonEmptyEpochs < tc.minEpochs {
+				if (tc.ctype == DumboNG || tc.ctype == JUMBO) && nonEmptyEpochs < tc.minEpochs {
 					for s := 1; s <= 2; s++ {
 						for _, idx := range live {
 							batch := make([][]byte, batchSize)

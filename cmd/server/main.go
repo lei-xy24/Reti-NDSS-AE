@@ -220,8 +220,7 @@ func main() {
 	q := quorum.NewParams(cfg.NumReplicas())
 	ctype := consensus.ConsensusType(cfg.Consensus)
 	needBLS := ctype == consensus.Dumbo || ctype == consensus.SDumbo || ctype == consensus.DumboNG || ctype == consensus.JUMBO
-	needRetiPKI := ctype == consensus.SDumbo || ctype == consensus.DumboNG ||
-		ctype == consensus.RetiBFT || ctype == consensus.RetiBFTOpt || ctype == consensus.RetiBFTFast || ctype == consensus.Mysticeti
+	needRetiPKI := ctype == consensus.SDumbo || ctype == consensus.DumboNG || ctype == consensus.RetiBFT
 	crypto, err := cryptolib.LoadReplicaCryptoSelective(cfg.HomeDir, nodeID, q.SQuorumSize(), needBLS, needRetiPKI)
 	if err != nil {
 		log.Fatalf("[Server] failed to load cryptographic keys for replica %s: %v", replicaID, err)
